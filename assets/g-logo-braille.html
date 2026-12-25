@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Braille G</title>
+<style>
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    display: grid;
+    place-items: center;
+    background: transparent;
+  }
+  canvas { display: block; width: min(100%, 800px); aspect-ratio: 112 / 84; }
+</style>
+</head>
+<body>
+<canvas role="img" aria-label="G logo made of Braille dots. One dot stays in place while surrounding dots compress outward into a circular band."></canvas>
+<script>
+const rows = [
+  "                                  ⢀⣀⣤⣴⣶⠏",
+  "                            ⢀⣀⣤⣴⣶⣿⣿⣿⣿⡿⠃",
+  "                      ⢀⣀⣤⣴⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁",
+  "                ⢀⣀⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏",
+  "           ⢀⣤⣤⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠋",
+  "         ⣠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠿⠛⠛⠋⠁",
+  "       ⣠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠟⠛⠋⠉⠉   ⣀⣀⣠⠄",
+  "     ⣠⣾⣿⣿⣿⣿⣿⣿⣿⣿⠋   ⢀⣀⣤⣤⣴⣶⣶⣿⣿⡿⠿⠋",
+  "  ⢀⣴⣿⣿⣿⣿⡿⠿⠛⠋⠉⠁     ⠘⠛⠿⠟⠛⢋⣉⣥⣤⡶",
+  "⢀⣴⠿⠟⠛⠉⠉               ⣰⣿⣿⣿⣿⡟⠁",
+  "⠁       ⣀⣠⣤⣴⣶⣿⣷⣶⣤⣤⣀⣀⢀⣼⣿⣿⣿⣿⠏",
+  "   ⢤⣴⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠃",
+  "     ⠈⠉⠉⠛⠛⠿⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁",
+  "              ⠉⠉⠙⠛⠻⠿⢿⣿⠏"
+];
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const sceneWidth = 112;
+const sceneHeight = 84;
+const dotPositions = [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [0, 3], [1, 3]];
+const dots = [];
+const cells = new Map();
+
+rows.forEach((row, y) => {
+  [...row].forEach((character, x) => {
+    if (character === " ") return;
+    const pattern = character.codePointAt(0) - 0x2800;
+    const cell = { x, y };
+    cells.set(`${x},${y}`, cell);
+    dotPositions.forEach(([dx, dy], bit) => {
+      if (!(pattern & (1 << bit))) return;
+      dots.push({ x: 16 + x * 2 + dx, y: 14 + y * 4 + dy, offsetX: 0, offsetY: 0,
+        vx: 0, vy: 0, targetX: 0, targetY: 0 });
+    });
+  });
+});
+
+function draw() {
+  ctx.clearRect(0, 0, sceneWidth, sceneHeight);
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  for (const dot of dots) {
+    const x = dot.x + dot.offsetX;
+    const y = dot.y + dot.offsetY;
+    ctx.moveTo(x + 0.33, y);
+    ctx.arc(x, y, 0.33, 0, 2 * Math.PI);
+  }
+  ctx.fill();
+}
+
+function resize() {
+  const bounds = canvas.getBoundingClientRect();
+  canvas.width = Math.round(bounds.width * devicePixelRatio);
+  canvas.height = Math.round(bounds.height * devicePixelRatio);
+  ctx.setTransform(canvas.width / sceneWidth, 0, 0, canvas.height / sceneHeight, 0, 0);
+  draw();
+}
+
+let frame = null;
+let previousTime = null;
+
+function animate(time) {
+  const step = previousTime === null ? 1 : Math.min((time - previousTime) / (1000 / 60), 2);
+  previousTime = time;
+  const damping = 0.66 ** step;
+  let moving = false;
+  for (const dot of dots) {
+    dot.vx = (dot.vx - (dot.offsetX - dot.targetX) * 0.095 * step) * damping;
+    dot.vy = (dot.vy - (dot.offsetY - dot.targetY) * 0.095 * step) * damping;
+    dot.offsetX += dot.vx * step;
+    dot.offsetY += dot.vy * step;
+    if (Math.hypot(dot.offsetX - dot.targetX, dot.offsetY - dot.targetY, dot.vx, dot.vy) > 0.015) {
+      moving = true;
+    } else {
+      dot.offsetX = dot.targetX;
+      dot.offsetY = dot.targetY;
+      dot.vx = dot.vy = 0;
+    }
+  }
+  draw();
+  frame = moving ? requestAnimationFrame(animate) : null;
+  if (!moving) previousTime = null;
+}
+
+function updateHover(x, y) {
+  const column = Math.floor((x - 15.5) / 2);
+  const row = Math.floor((y - 13.5) / 4);
+  const hovered = cells.get(`${column},${row}`);
+  let anchor;
+  let nearest = Infinity;
+  if (hovered) {
+    for (const dot of dots) {
+      const distance = Math.hypot(dot.x - x, dot.y - y);
+      if (distance < nearest) {
+        anchor = dot;
+        nearest = distance;
+      }
+    }
+  }
+  let changed = false;
+
+  for (const dot of dots) {
+    const dx = anchor ? anchor.x - dot.x : 0;
+    const dy = anchor ? anchor.y - dot.y : 0;
+    const distance = Math.hypot(dx, dy);
+    const radius = 8;
+    // Pack the inner dots near the perimeter while preserving their angles.
+    const push = distance > 0 && distance < radius ? 0.55 * (radius - distance) / distance : 0;
+    const targetX = -dx * push;
+    const targetY = -dy * push;
+    changed ||= targetX !== dot.targetX || targetY !== dot.targetY;
+    dot.targetX = targetX;
+    dot.targetY = targetY;
+    if (dot === anchor) {
+      dot.offsetX = dot.offsetY = dot.vx = dot.vy = 0;
+    }
+  }
+  if (changed && frame === null) frame = requestAnimationFrame(animate);
+}
+
+function trackPointer(event) {
+  if (reducedMotion.matches) return;
+  const bounds = canvas.getBoundingClientRect();
+  updateHover(
+    (event.clientX - bounds.left) * sceneWidth / bounds.width,
+    (event.clientY - bounds.top) * sceneHeight / bounds.height
+  );
+}
+
+function clearHover() {
+  updateHover(Infinity, Infinity);
+}
+
+canvas.addEventListener("pointerenter", trackPointer);
+canvas.addEventListener("pointermove", trackPointer);
+canvas.addEventListener("pointerdown", trackPointer);
+canvas.addEventListener("pointerleave", clearHover);
+canvas.addEventListener("pointercancel", clearHover);
+reducedMotion.addEventListener("change", clearHover);
+new ResizeObserver(resize).observe(canvas);
+if (!reducedMotion.matches) {
+  for (const dot of dots) {
+    const startX = 6 + Math.random() * (sceneWidth - 12);
+    const startY = 6 + Math.random() * (sceneHeight - 12);
+    dot.offsetX = startX - dot.x;
+    dot.offsetY = startY - dot.y;
+  }
+  frame = requestAnimationFrame(animate);
+}
+resize();
+</script>
+</body>
+</html>
